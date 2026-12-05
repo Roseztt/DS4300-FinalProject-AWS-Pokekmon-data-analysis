@@ -13,6 +13,25 @@ A Python script on EC2 collects two JSON records per species and the AWS CLI upl
 | `pokemon_visualizations.ipynb` | Validate the exported rows and generate the heatmap and treemap. |
 | `ingest.py` | Earlier one-species test using Pikachu. The rebuild below uses `ingest_all.py`. |
 
+## Design decisions
+
+### Processing (`pokemon_glue_etl.py`)
+
+- **Spark on AWS Glue.** The transformation runs as a distributed Spark job, not on a single machine. Spark splits the work across Glue workers, and more workers can be assigned as the input grows. For example, collecting all species instead of the first 251 needs no change to the code.
+- **Explicit read schema.** Each raw Pokémon record is about 500 KB, mostly move and sprite data we don't use. Declaring the few fields we need skips Spark's schema-inference pass over every file and keeps only those fields in memory.
+- **Fail on bad input.** The reader runs in `FAILFAST` mode, so a malformed JSON file stops the job instead of silently turning into a row of nulls.
+- **Cleaning rules.** The job keeps only each species' default form and takes the slot-1 type as the primary type. If alternate forms, such as regional variants, are ever added to `raw/`, they won't create extra rows per species.
+- **Check before writing.** A full outer join keeps species that are missing either record. The job then requires every row to be complete and every species ID to be unique. If either check fails, it raises an error before overwriting the last good output.
+- **Parquet output.** Parquet stores data by column and compresses it, so Athena reads only the columns a query uses.
+- **Partitioned by generation.** The output has one folder per generation. A query that filters on generation reads only the matching folders instead of every file.
+
+### Ingestion (`ingest_all.py`)
+
+- **Pagination.** The script follows PokéAPI's paged species list instead of assuming a fixed ID range. `--limit` sets the size of a run.
+- **Rate limits and retries.** Requests are spaced out. Temporary errors such as HTTP 429 and 503 are retried with growing waits, and the script honors the server's `Retry-After` header.
+- **Resumable runs.** Files that were already downloaded are reused, so an interrupted run continues where it stopped. Each file is written to a temporary name and then renamed, so a crash never leaves a half-written JSON file.
+- **Early checks.** The script confirms that each record's ID matches the requested ID, that each species has exactly one default form, and that no species appears twice.
+
 ## Rebuild in a fresh AWS Academy Learner Lab
 
 ### 1. Set up S3 and EC2
