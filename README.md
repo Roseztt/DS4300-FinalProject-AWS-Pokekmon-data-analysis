@@ -4,12 +4,12 @@ How did the mix of primary types change between Generations I and II? Which comm
 
 ## How the pipeline works
 
-A Python script on EC2 collects two JSON records per species and the AWS CLI uploads them to S3. The species record gives us the debut generation. The default Pokémon record gives us the primary type and base speed. An AWS Glue Spark job joins the records by species name and writes one row per species to S3 in Parquet format. Athena queries those files with SQL. A local Jupyter notebook reads the Athena export and draws both figures.
+A Python script on EC2 collects two JSON records per species and the AWS CLI uploads them to S3. The species record gives us the debut generation. The default Pokémon record gives us the primary type and base speed. An AWS Glue Spark job joins the records by species name and writes one row per species to S3 in Parquet format, partitioned by generation. Athena queries those files with SQL. A local Jupyter notebook reads the Athena export and draws both figures.
 
 | File | Purpose |
 | --- | --- |
 | `ingest_all.py` | Collect paired records for the analysis. |
-| `pokemon_glue_etl.py` | Clean and join raw JSON, check for missing or duplicate species, and write Parquet. |
+| `pokemon_glue_etl.py` | Clean and join raw JSON, check for missing or duplicate species, and write Parquet partitioned by generation. |
 | `pokemon_visualizations.ipynb` | Validate the exported rows and generate the heatmap and treemap. |
 | `ingest.py` | Earlier one-species test using Pikachu. The rebuild below uses `ingest_all.py`. |
 
@@ -40,7 +40,7 @@ On a fresh run, the script should print `Complete: 251 species, 502 paired JSON 
 
 In AWS Glue Studio, create a **Spark** script job named `pokemon-clean-and-join` and select **LabRole**. Paste in `pokemon_glue_etl.py`. Change the `bucket` variable near the top of the script to your bucket name, then save and run the job.
 
-Wait for **Succeeded** in the job's **Runs** tab. For this 251-species rebuild, the CloudWatch output should include `Curated species: 251`. The job writes Parquet files under `curated/pokemon/` and replaces that output on each successful write. The raw files stay in `raw/`.
+Wait for **Succeeded** in the job's **Runs** tab. For this 251-species rebuild, the CloudWatch output should include `Curated species: 251`. The job writes Parquet files under `curated/pokemon/`, in one folder per generation (`generation=generation-i/`, `generation=generation-ii/`), and replaces that output on each successful write. Partitioning lets Athena skip the folders a query's `generation` filter excludes. The raw files stay in `raw/`.
 
 ### 4. Query the data and export the 251 rows
 
@@ -50,16 +50,30 @@ Open the Athena query editor, select **AwsDataCatalog**, and set the query resul
 CREATE DATABASE IF NOT EXISTS pokemon_db;
 ```
 
+If you created `pokemon_db.pokemon` before the output was partitioned, drop it first. Dropping an external table removes only its definition. The Parquet files stay in S3.
+
+```sql
+DROP TABLE IF EXISTS pokemon_db.pokemon;
+```
+
+`generation` is declared as a partition column because its values come from the folder names, not from inside the Parquet files.
+
 ```sql
 CREATE EXTERNAL TABLE IF NOT EXISTS pokemon_db.pokemon (
     species_id INT,
     name STRING,
-    generation STRING,
     primary_type STRING,
     base_speed INT
 )
+PARTITIONED BY (generation STRING)
 STORED AS PARQUET
 LOCATION 's3://YOUR-BUCKET/curated/pokemon/';
+```
+
+Load the partitions Glue wrote. Run this again whenever the job adds a new generation folder.
+
+```sql
+MSCK REPAIR TABLE pokemon_db.pokemon;
 ```
 
 First, verify the number of distinct species in each cohort.

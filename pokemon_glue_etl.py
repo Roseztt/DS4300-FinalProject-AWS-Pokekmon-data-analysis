@@ -48,7 +48,9 @@ complete_species = curated.dropna().select("species_id").distinct().count()
 if rows == 0 or rows != complete_species:
     raise ValueError(f"Found {rows} joined rows but {complete_species} unique complete species.")
 
-curated.write.mode("overwrite").parquet(destination)
+# One folder per generation (generation=generation-i/, ...), so Athena reads only the
+# folders a query's generation filter selects instead of scanning every file.
+curated.write.mode("overwrite").partitionBy("generation").parquet(destination)
 print(f"Curated species: {rows}")
 curated.orderBy("species_id").show(10, truncate=False)
 curated.unpersist()
