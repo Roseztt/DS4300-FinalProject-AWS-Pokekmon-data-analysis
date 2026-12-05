@@ -115,11 +115,11 @@ python3 -m pip install jupyterlab pandas matplotlib
 python3 -m jupyterlab pokemon_all_generations.ipynb
 ```
 
-Select **Run All Cells**. The notebook checks the five required fields, unique species IDs, row count and all nine generations before saving two PNGs.
+Select **Run All Cells**. The notebook checks the five required fields, unique species IDs, row count and all nine generations before saving two PNGs in the `Graphs/` folder.
 
 | Output | How to read it |
 | --- | --- |
-| `pokemon_type_heatmap_all.png` | Each cell is the share of a generation's debut species with a given primary type. Rows are ordered by the largest gap between peak and low share. |
-| `pokemon_fast_share_treemap.png` | Tile area shows the number of species in a type. Color shows the percentage within that type whose base speed reaches the dataset's 75th percentile, including ties. |
+| `Graphs/pokemon_type_heatmap_all.png` | Each cell is the share of a generation's debut species with a given primary type. Rows are ordered by the largest gap between peak and low share. |
+| `Graphs/pokemon_fast_share_treemap.png` | Tile area shows the number of species in a type. Color shows the percentage within that type whose base speed reaches the dataset's 75th percentile, including ties. |
 
 Data source: [PokéAPI v2](https://pokeapi.co/docs/v2).
