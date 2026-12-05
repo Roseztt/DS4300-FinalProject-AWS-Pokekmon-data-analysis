@@ -9,7 +9,7 @@ A Python script on EC2 collects two JSON records per species and the AWS CLI upl
 | File | Purpose |
 | --- | --- |
 | `ingest_all.py` | Collect paired records for the analysis. |
-| `pokemon_glue_partitioned.py` | Clean and join raw JSON, check for missing or duplicate species, and write Parquet. |
+| `pokemon_glue_etl.py` | Clean and join raw JSON, check for missing or duplicate species, and write Parquet. |
 | `pokemon_all_generations.ipynb` | Validate the exported rows and generate the heatmap and treemap. |
 | `ingest.py` | Earlier one-species test using Pikachu. The rebuild below uses `ingest_all.py`. |
 
@@ -17,7 +17,7 @@ A Python script on EC2 collects two JSON records per species and the AWS CLI upl
 
 ### Processing (`pokemon_glue_etl.py`)
 
-- **Spark on AWS Glue.** The transformation runs as a distributed Spark job, not on a single machine. Spark splits the work across Glue workers, and more workers can be assigned as the input grows. For example, collecting all species instead of the first 251 needs no change to the code.
+- **Spark on AWS Glue.** The transformation runs as a distributed Spark job, not on a single machine. Spark splits the work across Glue workers, and more workers can be assigned as the input grows. Going from our first 251-species run to all 1,025 species needed no change to the code.
 - **Explicit read schema.** Each raw Pokémon record is about 500 KB, mostly move and sprite data we don't use. Declaring the few fields we need skips Spark's schema-inference pass over every file and keeps only those fields in memory.
 - **Fail on bad input.** The reader runs in `FAILFAST` mode, so a malformed JSON file stops the job instead of silently turning into a row of nulls.
 - **Cleaning rules.** The job keeps only each species' default form and takes the slot-1 type as the primary type. If alternate forms, such as regional variants, are ever added to `raw/`, they won't create extra rows per species.
@@ -57,7 +57,7 @@ For the project dataset, the expected final message is `Complete: 1025 species, 
 
 ### 3. Transform the data with Glue
 
-In AWS Glue Studio, create a **Spark** script job named `pokemon-clean-and-join` and select **LabRole**. Paste in `pokemon_glue_partitioned.py`. Change the `bucket` variable near the top of the script to your bucket name, then save and run the job.
+In AWS Glue Studio, create a **Spark** script job named `pokemon-clean-and-join` and select **LabRole**. Paste in `pokemon_glue_etl.py`. Change the `bucket` variable near the top of the script to your bucket name, then save and run the job.
 
 Wait for **Succeeded** in the job's **Runs** tab. For the project dataset, the CloudWatch output should include `Curated species: 1025`. The job writes Parquet files under `curated/pokemon/` and replaces that output on each successful write. The raw files stay in `raw/`.
 
@@ -98,7 +98,7 @@ SELECT COUNT(DISTINCT species_id) AS total_species
 FROM pokemon_db.pokemon_by_generation;
 ```
 
-Run the query below and select **Download results CSV**. Save the result as `pokemon_all_species.csv`.
+Run the query below and select **Download results CSV**. Save the result as `pokemon_data.csv`.
 
 ```sql
 SELECT species_id, name, generation, primary_type, base_speed
@@ -108,7 +108,7 @@ ORDER BY species_id;
 
 ### 5. Generate the figures locally
 
-Place the downloaded CSV beside `pokemon_all_generations.ipynb`. In the notebook's first code cell, set `csv_path` to the downloaded filename. From that directory, start Jupyter in a Python environment with the dependencies installed.
+Save the downloaded CSV as `Data/pokemon_data.csv`, in the `Data/` folder next to `pokemon_all_generations.ipynb`. If you use a different name or location, update `csv_path` in the notebook's first code cell. From that directory, start Jupyter in a Python environment with the dependencies installed.
 
 ```bash
 python3 -m pip install jupyterlab pandas matplotlib
