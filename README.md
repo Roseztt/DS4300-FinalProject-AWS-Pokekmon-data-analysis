@@ -122,4 +122,4 @@ Select **Run All Cells**. The notebook checks the five required fields, unique s
 | `Graphs/pokemon_type_heatmap_all.png` | Each cell is the share of a generation's debut species with a given primary type. Rows are ordered by the largest gap between peak and low share. |
 | `Graphs/pokemon_fast_share_treemap.png` | Tile area shows the number of species in a type. Color shows the percentage within that type whose base speed reaches the dataset's 75th percentile, including ties. |
 
-Data source: [PokéAPI v2](https://pokeapi.co/docs/v2).
+Data source: [PokéAPI v2](https://pokeapi.co/v2).
