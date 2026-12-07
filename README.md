@@ -115,7 +115,7 @@ python3 -m pip install jupyterlab pandas matplotlib
 python3 -m jupyterlab pokemon_all_generations.ipynb
 ```
 
-Select **Run All Cells**. The notebook checks the five required fields, unique species IDs, row count and all nine generations before saving two PNGs in the `Graphs/` folder.
+Select **Run All Cells**. The notebook checks the five required fields, unique species IDs, the row count, and all nine generations before saving two PNGs in the `Graphs/` folder.
 
 | Output | How to read it |
 | --- | --- |
