@@ -102,7 +102,8 @@ SHOW PARTITIONS pokemon_db.pokemon_by_generation;
 For the project dataset, expect nine partitions and **1,025** distinct species across them.
 
 ```sql
-SELECT COUNT(DISTINCT species_id) AS total_species
+SELECT COUNT(DISTINCT generation) AS generations,
+       COUNT(DISTINCT species_id) AS total_species
 FROM pokemon_db.pokemon_by_generation;
 ```
 
