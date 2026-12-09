@@ -11,7 +11,6 @@ A Python script on EC2 collects two JSON records per species and the AWS CLI upl
 | `ingest_all.py` | Collect paired records for the analysis. |
 | `pokemon_glue_etl.py` | Clean and join raw JSON, check for missing or duplicate species, and write Parquet. |
 | `pokemon_all_generations.ipynb` | Validate the exported rows and generate the heatmap and treemap. |
-| `ingest.py` | Earlier one-species test using Pikachu. The rebuild below uses `ingest_all.py`. |
 
 ## Design decisions
 
@@ -30,6 +29,7 @@ A Python script on EC2 collects two JSON records per species and the AWS CLI upl
 - **Pagination.** The script follows PokéAPI's paged species list instead of assuming a fixed ID range. `--limit` sets the size of a run.
 - **Rate limits and retries.** Requests are spaced out. Temporary errors such as HTTP 429 and 503 are retried with growing waits, and the script honors the server's `Retry-After` header.
 - **Resumable runs.** Files that were already downloaded are reused, so an interrupted run continues where it stopped. Each file is written to a temporary name and then renamed, so a crash never leaves a half-written JSON file.
+- **Logging.** Every run writes timestamped progress, retry warnings and any fatal error to `ingest.log`, which is uploaded to `logs/` in S3. A failed run exits with an error code and says to rerun the same command to resume.
 - **Early checks.** The script confirms that each record's ID matches the requested ID, that each species has exactly one default form, and that no species appears twice.
 
 ## Rebuild in a fresh AWS Academy Learner Lab
@@ -37,7 +37,7 @@ A Python script on EC2 collects two JSON records per species and the AWS CLI upl
 ### 1. Set up S3 and EC2
 
 1. Start the Learner Lab and open the AWS console in **US East (N. Virginia)**. Create a private S3 bucket with a globally unique name. Use that same name wherever `YOUR-BUCKET` appears below.
-2. Upload `ingest_all.py` to the root of the bucket. The dataset will go in `raw/`, the Glue output in `curated/pokemon/`, and Athena query results in `athena-results/`.
+2. Upload `ingest_all.py` to the root of the bucket. The dataset will go in `raw/`, the Glue output in `curated/pokemon/`, ingest logs in `logs/`, and Athena query results in `athena-results/`.
 3. Launch an Amazon Linux EC2 instance with the lab's **LabInstanceProfile** and internet access. For browser-based SSH, use a public subnet and public IPv4 address and allow inbound TCP port 22 from the region's EC2 Instance Connect service. Open the running instance with **Connect → EC2 Instance Connect**.
 
 ### 2. Collect the raw records on EC2
@@ -49,15 +49,23 @@ BUCKET='YOUR-BUCKET'
 mkdir -p ~/pokemon-project
 cd ~/pokemon-project
 aws s3 cp "s3://$BUCKET/ingest_all.py" ./ingest_all.py
-python3 ingest_all.py --raw-dir raw
+python3 ingest_all.py --raw-dir raw --log-file ingest.log
 aws s3 sync ./raw/ "s3://$BUCKET/raw/" --exclude "*" --include "*.json"
+aws s3 cp ingest.log "s3://$BUCKET/logs/ingest.log"
 ```
 
-For the project dataset, the expected final message is `Complete: 1025 species, 2050 paired JSON files.` The script reads the current species count from PokéAPI, so later runs may have a different total. Check that S3 contains both `raw/pokemon_25.json` and `raw/species_25.json` for Pikachu. If collection is interrupted, rerun the Python command in the same directory. It reuses completed local JSON files. Run the S3 sync after collection finishes.
+For the project dataset, the expected final message is `Complete: 1025 species, 2050 paired JSON files.` The script reads the current species count from PokéAPI, so later runs may have a different total. Check that S3 contains both `raw/pokemon_25.json` and `raw/species_25.json` for Pikachu. If collection is interrupted, rerun the Python command in the same directory. It reuses completed local JSON files. The log file keeps growing across reruns, so it records every attempt. Run the S3 sync and log upload after collection finishes.
 
 ### 3. Transform the data with Glue
 
-In AWS Glue Studio, create a **Spark** script job named `pokemon-clean-and-join` and select **LabRole**. Paste in `pokemon_glue_etl.py`. Change the `bucket` variable near the top of the script to your bucket name, then save and run the job.
+In AWS Glue Studio, create a **Spark** script job named `pokemon-clean-and-join` and select **LabRole**. Paste in `pokemon_glue_etl.py`. Change the `bucket` variable near the top of the script to your bucket name. On the **Job details** tab, use these settings, then save and run the job:
+
+- IAM role: LabRole
+- Glue version: Glue 4.0
+- Worker type: G.1X
+- Number of workers: 2
+- Job bookmarks: Disable
+- Job timeout: 30 minutes
 
 Wait for **Succeeded** in the job's **Runs** tab. For the project dataset, the CloudWatch output should include `Curated species: 1025`. The job writes Parquet files under `curated/pokemon/` and replaces that output on each successful write. The raw files stay in `raw/`.
 

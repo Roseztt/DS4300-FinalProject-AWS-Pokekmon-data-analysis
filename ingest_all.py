@@ -1,12 +1,14 @@
 """Download default Pokémon and species records for the DS4300 Glue job."""
 import argparse
 import json
+import logging
 import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 FIRST_PAGE = "https://pokeapi.co/api/v2/pokemon-species/?limit=100"
+log = logging.getLogger("ingest")
 
 
 def fetch(url):
@@ -20,10 +22,13 @@ def fetch(url):
             if exc.code not in (408, 429, 500, 502, 503, 504) or attempt == 4:
                 raise
             delay = exc.headers.get("Retry-After", "")
-            time.sleep(int(delay) if delay.isdigit() else 2 ** attempt)
-        except (URLError, TimeoutError, ConnectionError):
+            wait = int(delay) if delay.isdigit() else 2 ** attempt
+            log.warning("HTTP %s from %s, retry %d/4 in %ds", exc.code, url, attempt + 1, wait)
+            time.sleep(wait)
+        except (URLError, TimeoutError, ConnectionError) as exc:
             if attempt == 4:
                 raise
+            log.warning("%s from %s, retry %d/4 in %ds", exc, url, attempt + 1, 2 ** attempt)
             time.sleep(2 ** attempt)
 
 
@@ -56,7 +61,7 @@ def collect(directory, limit=None):
         page = fetch(url)
         if expected is None:
             expected = page["count"] if limit is None else min(page["count"], limit)
-            print(f"Target: {expected} of {page['count']} species", flush=True)
+            log.info("Target: %d of %d species", expected, page["count"])
         for item in page["results"]:
             species = read_record(directory, "species", item["url"])
             sid = species["id"]
@@ -68,7 +73,7 @@ def collect(directory, limit=None):
                 raise ValueError(f"Default form mismatch for {species['name']}")
             seen.add(sid)
             if len(seen) % 25 == 0:
-                print(f"Completed {len(seen)}/{expected}", flush=True)
+                log.info("Completed %d/%d", len(seen), expected)
             if limit is not None and len(seen) == expected:
                 break
         if limit is not None and len(seen) == expected:
@@ -76,14 +81,25 @@ def collect(directory, limit=None):
         url = page["next"]
     if len(seen) != expected:
         raise ValueError(f"Expected {expected} species, processed {len(seen)}")
-    print(f"Complete: {len(seen)} species, {2 * len(seen)} paired JSON files.", flush=True)
+    log.info("Complete: %d species, %d paired JSON files.", len(seen), 2 * len(seen))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--limit", type=int, help="Process the first N species for a trial run")
     parser.add_argument("--raw-dir", type=Path, default=Path(__file__).resolve().parent / "raw")
+    parser.add_argument("--log-file", type=Path, help="Also write the log to this file")
     args = parser.parse_args()
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be positive")
-    collect(args.raw_dir, args.limit)
+
+    handlers = [logging.StreamHandler()]
+    if args.log_file:
+        handlers.append(logging.FileHandler(args.log_file, encoding="utf-8"))
+    logging.basicConfig(level=logging.INFO, handlers=handlers,
+                        format="%(asctime)s %(levelname)s %(message)s")
+    try:
+        collect(args.raw_dir, args.limit)
+    except Exception:
+        log.exception("Ingest stopped. Rerun the same command to resume from saved files.")
+        raise SystemExit(1)
