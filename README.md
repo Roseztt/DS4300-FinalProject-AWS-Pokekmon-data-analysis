@@ -58,14 +58,7 @@ For the project dataset, the expected final message is `Complete: 1025 species, 
 
 ### 3. Transform the data with Glue
 
-In AWS Glue Studio, create a **Spark** script job named `pokemon-clean-and-join` and select **LabRole**. Paste in `pokemon_glue_etl.py`. Change the `bucket` variable near the top of the script to your bucket name. On the **Job details** tab, use these settings, then save and run the job:
-
-- IAM role: LabRole
-- Glue version: Glue 4.0
-- Worker type: G.1X
-- Number of workers: 2
-- Job bookmarks: Disable
-- Job timeout: 30 minutes
+In AWS Glue Studio, create a **Spark** job named `pokemon-clean-and-join` with the **LabRole** IAM role. Paste in `pokemon_glue_etl.py`, change the `bucket` variable to your bucket name, then save and run the job.
 
 Wait for **Succeeded** in the job's **Runs** tab. For the project dataset, the CloudWatch output should include `Curated species: 1025`. The job writes Parquet files under `curated/pokemon/` and replaces that output on each successful write. The raw files stay in `raw/`.
 
